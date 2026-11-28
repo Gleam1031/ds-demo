@@ -439,10 +439,10 @@ index dcdb5d8..535cd3b 100644
 +}
 diff --git a/src/components/settings/PersonalizationPanel.tsx b/src/components/settings/PersonalizationPanel.tsx
 new file mode 100644
-index 0000000..bf1ba43
+index 0000000..0c7b381
 --- /dev/null
 +++ b/src/components/settings/PersonalizationPanel.tsx
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,346 @@
 +import clsx from 'clsx'
 +import { useLayoutEffect, useRef, useState } from 'react'
 +import { useTranslate } from '../../i18n/index.js'
@@ -469,7 +469,7 @@ index 0000000..bf1ba43
 +  useWallpapers,
 +} from '../../services/wallpapers.js'
 +import { Button } from '../base/Button.js'
-+import { IconChevronRightOutline14 } from '../base/icons.js'
++import { IconChevronDownOutline14, IconChevronRightOutline14 } from '../base/icons.js'
 +import { Switch } from '../base/Switch.js'
 +import { showToast } from '../base/toastState.js'
 +import styles from './Settings.module.css'
@@ -488,7 +488,7 @@ index 0000000..bf1ba43
 +
 +/**
 + * 个性化页：设置弹窗内的子页面。
-+ * 第一板块：自定义系统提示词（草稿 + 保存）；
++ * 第一板块：自定义系统提示词（标题可折叠，草稿 + 保存，保存后自动收起）；
 + * 第二板块：思考强度挡位（草稿 + 保存）；
 + * 第三板块：聊天气泡框美化（立即生效）；
 + * 第四板块：壁纸（立即生效，不受保存按钮影响）；
@@ -505,6 +505,8 @@ index 0000000..bf1ba43
 +  // 草稿：面板内的编辑都先落在这里
 +  const [draftPrompt, setDraftPrompt] = useState(systemPrompt)
 +  const [draftLevel, setDraftLevel] = useState(thinkingLevel)
++  // 已保存过提示词时默认收起（提示词往往很长，展开会占满整屏）；没有提示词时展开方便直接写
++  const [promptOpen, setPromptOpen] = useState(() => systemPrompt.trim() === '')
 +  const dirty = draftPrompt !== systemPrompt || draftLevel !== thinkingLevel
 +
 +  const budget = THINKING_BUDGETS[draftLevel] ?? THINKING_BUDGETS[DEFAULT_THINKING_LEVEL]
@@ -522,7 +524,8 @@ index 0000000..bf1ba43
 +  const wallpaperMaster = useWallpapers((state) => state.master)
 +  const wallpaperItems = useWallpapers((state) => state.items)
 +
-+  // 高度随内容增长：先复位成 auto 再量 scrollHeight，最小保持一行
++  // 高度随内容增长：先复位成 auto 再量 scrollHeight，最小保持一行。
++  // 折叠时不渲染 textarea，展开后要重新量一次，所以 promptOpen 也要在依赖里
 +  useLayoutEffect(() => {
 +    const textarea = textareaRef.current
 +    if (!textarea) {
@@ -530,11 +533,13 @@ index 0000000..bf1ba43
 +    }
 +    textarea.style.height = 'auto'
 +    textarea.style.height = `${Math.max(TEXTAREA_MIN_HEIGHT, textarea.scrollHeight)}px`
-+  }, [draftPrompt])
++  }, [draftPrompt, promptOpen])
 +
 +  const save = () => {
 +    setSystemPrompt(draftPrompt)
 +    setThinkingLevel(draftLevel)
++    // 保存后自动收起提示词，回到清爽的面板
++    setPromptOpen(false)
 +    showToast({ key: 'personalizationSaved' })
 +  }
 +
@@ -542,6 +547,8 @@ index 0000000..bf1ba43
 +    resetPersonalization()
 +    setDraftPrompt('')
 +    setDraftLevel(DEFAULT_THINKING_LEVEL)
++    // 恢复成默认（空）提示词后展开，方便直接开始写
++    setPromptOpen(true)
 +    showToast({ key: 'personalizationResetDone' })
 +  }
 +
@@ -573,17 +580,39 @@ index 0000000..bf1ba43
 +      </button>
 +
 +      <section className={styles.personalizationSection}>
-+        <div className={styles.personalizationTitle}>{t('personalizationSystemPrompt')}</div>
-+        <textarea
-+          ref={textareaRef}
-+          className={styles.personalizationTextarea}
-+          value={draftPrompt}
-+          rows={1}
-+          placeholder={placeholder}
++        <button
++          type="button"
++          className={styles.promptToggle}
++          aria-expanded={promptOpen}
 +          aria-label={t('personalizationSystemPrompt')}
-+          onChange={(event) => setDraftPrompt(event.target.value)}
-+        />
-+        <div className={styles.personalizationHint}>{t('personalizationSystemPromptHint')}</div>
++          onClick={() => setPromptOpen((open) => !open)}
++        >
++          <span className={styles.promptChevron} aria-hidden="true">
++            {promptOpen ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />}
++          </span>
++          <span className={styles.personalizationTitle}>{t('personalizationSystemPrompt')}</span>
++          {promptOpen ? null : (
++            <span className={styles.promptPreview}>
++              {draftPrompt.trim() ? draftPrompt.trim() : t('personalizationSystemPromptEmpty')}
++            </span>
++          )}
++        </button>
++        {promptOpen ? (
++          <>
++            <textarea
++              ref={textareaRef}
++              className={styles.personalizationTextarea}
++              value={draftPrompt}
++              rows={1}
++              placeholder={placeholder}
++              aria-label={t('personalizationSystemPrompt')}
++              onChange={(event) => setDraftPrompt(event.target.value)}
++            />
++            <div className={styles.personalizationHint}>
++              {t('personalizationSystemPromptHint')}
++            </div>
++          </>
++        ) : null}
 +      </section>
 +
 +      <section className={styles.personalizationSection}>
@@ -761,10 +790,10 @@ index 0000000..bf1ba43
 +  )
 +}
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index f54e437..003fdc9 100644
+index f54e437..e599f3c 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
-@@ -440,3 +440,338 @@
+@@ -440,3 +440,381 @@
      max-width: 100%;
    }
  }
@@ -850,6 +879,49 @@ index f54e437..003fdc9 100644
 +  line-height: 22px;
 +  color: var(--dsw-alias-label-primary);
 +  font-weight: 500;
++}
++
++/* 「系统提示词」标题行：整行可点，箭头 + 标题 +（收起时）一行摘要。
++   点按高度按设计规范取 44（docs/UI-STYLE.md R3），收起状态下也只占一行 */
++.promptToggle {
++  display: flex;
++  align-items: center;
++  gap: 6px;
++  width: 100%;
++  min-width: 0;
++  min-height: 44px;
++  padding: 0;
++  border: none;
++  background: none;
++  color: inherit;
++  font: inherit;
++  text-align: left;
++  cursor: pointer;
++}
++
++/* 标题永远单行，不能把空间让给右侧摘要（否则会被挤成一字一行） */
++.promptToggle .personalizationTitle {
++  flex-shrink: 0;
++  white-space: nowrap;
++}
++
++.promptChevron {
++  display: flex;
++  flex-shrink: 0;
++  color: var(--dsw-alias-label-tertiary);
++}
++
++/* 收起时的摘要：单行省略，不抢标题的宽度 */
++.promptPreview {
++  flex: 1 1 auto;
++  min-width: 0;
++  overflow: hidden;
++  white-space: nowrap;
++  text-overflow: ellipsis;
++  font-size: 13px;
++  line-height: 22px;
++  color: var(--dsw-alias-label-tertiary);
++  text-align: right;
 +}
 +
 +.personalizationTitleRow {
@@ -1104,10 +1176,10 @@ index f54e437..003fdc9 100644
 +  font-variant-numeric: tabular-nums;
 +}
 diff --git a/src/components/settings/Settings.module.css.d.ts b/src/components/settings/Settings.module.css.d.ts
-index 860646a..1719a63 100644
+index 860646a..df2f6bb 100644
 --- a/src/components/settings/Settings.module.css.d.ts
 +++ b/src/components/settings/Settings.module.css.d.ts
-@@ -33,6 +33,36 @@ declare const styles: {
+@@ -33,6 +33,39 @@ declare const styles: {
    readonly "importConfirmText": string;
    readonly "deleteConfirm": string;
    readonly "deleteActions": string;
@@ -1118,6 +1190,9 @@ index 860646a..1719a63 100644
 +  readonly "personalizationBackIcon": string;
 +  readonly "personalizationSection": string;
 +  readonly "personalizationTitle": string;
++  readonly "promptToggle": string;
++  readonly "promptChevron": string;
++  readonly "promptPreview": string;
 +  readonly "personalizationTitleRow": string;
 +  readonly "personalizationValue": string;
 +  readonly "personalizationTextarea": string;
@@ -1897,7 +1972,7 @@ index 0000000..8aab88b
 +  )
 +}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..ef30b11 100644
+index 2d49027..5256c2b 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -6,6 +6,16 @@ export const en = {
@@ -1917,7 +1992,7 @@ index 2d49027..ef30b11 100644
    untitledChat: 'New chat',
    sessionLoading: 'Loading chats...',
    sessionListLoadFailed: 'Unable to load the chat list. Please try again.',
-@@ -97,6 +107,40 @@ export const en = {
+@@ -97,6 +107,41 @@ export const en = {
    settingsLocationProvince: 'Select province/region',
    settingsLocationCity: 'Select city',
    settingsLocationRegion: 'Select country or region',
@@ -1927,6 +2002,7 @@ index 2d49027..ef30b11 100644
 +  personalizationSystemPrompt: 'System prompt',
 +  personalizationSystemPromptPlaceholder: 'This assistant is DeepSeek, created by DeepSeek.',
 +  personalizationSystemPromptHint: 'Leave empty to use the default prompt; otherwise every conversation starts with your text.',
++  personalizationSystemPromptEmpty: 'Not set — using the default prompt',
 +  personalizationThinking: 'Thinking intensity',
 +  personalizationThinkingHint: 'Only applies when Deep thinking is enabled. 5 levels.',
 +  personalizationLevel1: 'Minimal',
@@ -1958,7 +2034,7 @@ index 2d49027..ef30b11 100644
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
-@@ -144,6 +188,7 @@ export const en = {
+@@ -144,6 +189,7 @@ export const en = {
    deactivatedSearchTooltip: 'Search the web when necessary',
    search: 'Search',
    uploadFile: 'Upload files',
@@ -1967,7 +2043,7 @@ index 2d49027..ef30b11 100644
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..9530a92 100644
+index d99f058..962f4f0 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -4,6 +4,15 @@ export const zh = {
@@ -1986,7 +2062,7 @@ index d99f058..9530a92 100644
    untitledChat: '新对话',
    sessionLoading: '正在加载对话...',
    sessionListLoadFailed: '对话列表加载失败，请重试',
-@@ -92,6 +101,40 @@ export const zh = {
+@@ -92,6 +101,41 @@ export const zh = {
    settingsLocationProvince: '请选择省份/地区',
    settingsLocationCity: '请选择市',
    settingsLocationRegion: '请选择国家或地区',
@@ -1996,6 +2072,7 @@ index d99f058..9530a92 100644
 +  personalizationSystemPrompt: '系统提示词',
 +  personalizationSystemPromptPlaceholder: '该助手为DeepSeek，由深度求索公司创造。',
 +  personalizationSystemPromptHint: '留空则使用默认提示词；填写后每次对话都会以此开头。',
++  personalizationSystemPromptEmpty: '未设置，使用默认提示词',
 +  personalizationThinking: '思考强度',
 +  personalizationThinkingHint: '仅在开启「深度思考」时生效，共 5 档。',
 +  personalizationLevel1: '最低',
@@ -2027,7 +2104,7 @@ index d99f058..9530a92 100644
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
    avatarMenuSettingsDialogThemeItemLabel: '主题',
-@@ -136,6 +179,7 @@ export const zh = {
+@@ -136,6 +180,7 @@ export const zh = {
    deactivatedSearchTooltip: '按需搜索网页',
    search: '智能搜索',
    uploadFile: '上传文件',
