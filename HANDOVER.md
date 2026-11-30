@@ -152,7 +152,7 @@ messages: Too many documents: max 20 document blocks per request, got 27
 | **聊天记录搜索** | 侧边栏「开启新对话」上方按钮（`styles.searchSessions`，与 newChat 同为 40px 高、100% 宽）；弹窗 `SessionSearch.tsx` + 状态 `sessionSearchState.ts`；查询走 `services/chat/search.ts`：直接读 IndexedDB 的 `sessions`（`db.ts` 新导出 `loadAllSessions`），匹配标题与消息正文（用户正文 + 回答文本块），片段带 `…` 截断，180ms 防抖 |
 | **对话置顶** | `services/chat/pins.ts`：置顶 id 存 `localStorage['chat-demo:pinned-sessions']`；`splitPinned()` 把置顶项提到最前，`Sider` 渲染「置顶」分区；`SessionItem` 菜单加「置顶/取消置顶」并显示图钉；**触屏支持长按标题**（450ms，位移 >12px 才取消，避免轻微抖动导致失效），长按后抬起不再切换会话 |
 | **子页面容器** | `SettingsContent` 里 `const [subPage, setSubPage] = useState<'none' \| 'ui-beauty' \| 'personalization'>('none')`；弹窗标题按 `subPage` 取（`settings` / `settingsUiBeauty` / `settingsPersonalization`），`onClose` 在子页面时先返回列表。通用设置里两个入口行都用 `SubPageSetting` 渲染 |
-| **UI 美化页** | `UiBeautyPanel.tsx`：**总开关 = `useWallpapers.master`**（原来的壁纸总开关），关掉后壁纸 + 透明聊天框一起隐藏；打开后四个子项——①主页背景 ②启动背景 ③会话背景（这三项是壁纸，见 5.9）④**透明聊天框**（原「聊天气泡框美化」，见 5.10，`setGlassOn` / `setGlassOpacity`）。全部立即生效 |
+| **UI 美化页** | 通用设置里那一行「UI 美化」= `subPageEntry`（div）：文字区 `<button class="subPageEntryMain">` 进子页、右侧 `Switch`（**= `useWallpapers.master`**，原壁纸总开关）、箭头是独立的 44×44 按钮也能进子页（R3）。子页 `UiBeautyPanel.tsx` **不含总开关**，只有四项：①主页背景 ②启动背景 ③会话背景（见 5.9）④**透明聊天框**（原「聊天气泡框美化」，见 5.10）。总开关关掉时子页只显示一行提示。全部立即生效 |
 | **个性化页** | `PersonalizationPanel.tsx`：只剩 ①系统提示词（占位＝默认提示词，灰色；有值用主题色）②思考强度 5 档滑杆，底部「恢复默认设置 / 保存修改设置」。**壁纸与透明聊天框已移走到 UI 美化页**，不要再往这里加立即生效项 |
 | **系统提示词折叠** | `PersonalizationPanel` 里标题行是一个 `<button class="promptToggle">`：箭头 + 标题 +（收起时）一行摘要。**有已保存的提示词时默认收起**（`useState(() => systemPrompt.trim() === '')`），保存后 `setPromptOpen(false)` 自动收起，恢复默认后展开。摘要用 `flex:1 + ellipsis` 单行截断；标题必须 `flex-shrink:0; white-space:nowrap`，否则会被摘要挤成一字一行（踩过）。textarea 折叠时不渲染，所以 `useLayoutEffect` 的自适应高度依赖里要带 `promptOpen`，展开后才能重新量高度 |
 | **拍照上传** | `ChatInput` 工具栏在语音与附件之间新增相机按钮 + 隐藏的 `<input type="file" accept="image/*" capture="environment">`；照片经现有 `acceptFiles()` 走同一上传/预览链路。**不要给 App 声明 CAMERA 权限**——Capacitor 只在"未声明"该权限时才直接走 `ACTION_IMAGE_CAPTURE`，声明了反而要运行时授权（见 `BridgeWebChromeClient.isMediaCaptureSupported()`） |
@@ -248,7 +248,7 @@ A/B 实测：加回无条件 `preventDefault` 后滑杆拖不动（值停在起�
 
 ### 5.9 背景（启动 / 主页 / 会话）
 
-**入口**：设置 → 通用设置 → 「UI 美化」（在「个性化」上方，`UiBeautyPanel.tsx`）。该页的**总开关就是 `useWallpapers.master`**（原来的「壁纸」总开关），控制三张背景 + 第四项「透明聊天框」。
+**入口**：设置 → 通用设置 → 「UI 美化」（在「个性化」上方）。**总开关在通用设置那一行上**（`useWallpapers.master`，原「壁纸」总开关），子页面 `UiBeautyPanel.tsx` 里没有总开关；该开关控制三张背景 + 第四项「透明聊天框」。
 
 **文件与开关分流存储**：
 
