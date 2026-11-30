@@ -42,38 +42,45 @@ index d204c0f..138f3db 100644
    )
 diff --git a/src/app/glass.ts b/src/app/glass.ts
 new file mode 100644
-index 0000000..6397250
+index 0000000..7509c2d
 --- /dev/null
 +++ b/src/app/glass.ts
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,36 @@
 +import { GLASS_MAX_ALPHA, useSettings } from '../services/settings.js'
++import { useWallpapers } from '../services/wallpapers.js'
 +
 +let applied = ''
 +
 +/**
-+ * 把「聊天气泡框美化」的开关与不透明度写入 DOM（纯 CSS 生效，不参与 React 渲染）：
++ * 把「UI 美化 → 透明聊天框」的开关与不透明度写入 DOM（纯 CSS 生效，不参与 React 渲染）：
 + * - `html[data-glass='on' | 'off']`：CSS 据此选择毛玻璃样式或回落到实心色块；
 + * - `--dsh-glass-opacity`：玻璃的"存在感" 0..GLASS_MAX_ALPHA（0.55），由滑条线性映射：
 + *   不透明度 0 → 0：底色/描边/高光/模糊全部归零，聊天框完全透明、只剩文字，壁纸原样露出；
 + *   不透明度 100 → 0.55：常规的半透明玻璃（半透、能看见壁纸被糊开），**不会变成实心色块**。
 + *   颜色本身由 theme.css 的 `--dsh-glass-rgb` / `--dsh-glass-bubble-rgb` 按明暗主题给出。
++ *
++ * 注意：`transparent` 用的是「UI 美化」总开关（`useWallpapers.master`，即原来的壁纸总开关）
++ * 和「透明聊天框」子开关的**与**——总开关一关，壁纸和毛玻璃一起停用。
 + */
 +export const applyGlass = () => {
 +  const { glassOn, glassOpacity } = useSettings.getState()
-+  const signature = `${glassOn}:${glassOpacity}`
++  const master = useWallpapers.getState().master
++  const enabled = master && glassOn
++  const signature = `${enabled}:${glassOpacity}:${master}`
 +  if (signature === applied) {
 +    return
 +  }
 +  applied = signature
 +  const root = document.documentElement
-+  root.dataset.glass = glassOn ? 'on' : 'off'
++  root.dataset.glass = enabled ? 'on' : 'off'
 +  root.style.setProperty('--dsh-glass-opacity', String((glassOpacity / 100) * GLASS_MAX_ALPHA))
 +}
 +
-+/** 首屏渲染前先同步一次，之后随设置变化即时更新 */
++/** 首屏渲染前先同步一次，之后随设置（含 UI 美化总开关）变化即时更新 */
 +export const setupGlass = () => {
 +  applyGlass()
 +  useSettings.subscribe(applyGlass)
++  useWallpapers.subscribe(applyGlass)
 +}
 diff --git a/src/app/global.css b/src/app/global.css
 index 01d47a4..c3e4056 100644
@@ -439,67 +446,40 @@ index dcdb5d8..535cd3b 100644
 +}
 diff --git a/src/components/settings/PersonalizationPanel.tsx b/src/components/settings/PersonalizationPanel.tsx
 new file mode 100644
-index 0000000..0c7b381
+index 0000000..0a65d70
 --- /dev/null
 +++ b/src/components/settings/PersonalizationPanel.tsx
-@@ -0,0 +1,346 @@
+@@ -0,0 +1,176 @@
 +import clsx from 'clsx'
 +import { useLayoutEffect, useRef, useState } from 'react'
 +import { useTranslate } from '../../i18n/index.js'
 +import {
 +  DEFAULT_THINKING_LEVEL,
-+  GLASS_OPACITY_MAX,
-+  GLASS_OPACITY_MIN,
 +  resetPersonalization,
-+  setGlassOn,
-+  setGlassOpacity,
 +  setSystemPrompt,
 +  setThinkingLevel,
 +  THINKING_BUDGETS,
 +  useSettings,
 +} from '../../services/settings.js'
-+import {
-+  clearWallpaper,
-+  saveWallpaper,
-+  setWallpaperMaster,
-+  setWallpaperOn,
-+  setWallpaperOpacity,
-+  WALLPAPER_ACCEPT,
-+  type WallpaperKind,
-+  useWallpapers,
-+} from '../../services/wallpapers.js'
 +import { Button } from '../base/Button.js'
 +import { IconChevronDownOutline14, IconChevronRightOutline14 } from '../base/icons.js'
-+import { Switch } from '../base/Switch.js'
 +import { showToast } from '../base/toastState.js'
 +import styles from './Settings.module.css'
 +
 +/** 文本框最小高度：一行字 */
 +const TEXTAREA_MIN_HEIGHT = 40
 +
-+/** 三种壁纸：顺序即展示顺序 */
-+const WALLPAPER_KINDS: WallpaperKind[] = ['home', 'launch', 'chat']
-+
-+const WALLPAPER_LABEL_KEYS = {
-+  launch: 'personalizationWallpaperLaunch',
-+  home: 'personalizationWallpaperHome',
-+  chat: 'personalizationWallpaperChat',
-+} as const
-+
 +/**
 + * 个性化页：设置弹窗内的子页面。
 + * 第一板块：自定义系统提示词（标题可折叠，草稿 + 保存，保存后自动收起）；
 + * 第二板块：思考强度挡位（草稿 + 保存）；
-+ * 第三板块：聊天气泡框美化（立即生效）；
-+ * 第四板块：壁纸（立即生效，不受保存按钮影响）；
 + * 底部：恢复默认设置 / 保存修改设置。
++ * 壁纸与「透明聊天框」不在这里——它们已经独立成「UI 美化」页（UiBeautyPanel）。
 + */
 +export const PersonalizationPanel = ({ onBack }: { onBack: () => void }) => {
 +  const t = useTranslate()
 +  const systemPrompt = useSettings((state) => state.systemPrompt)
 +  const thinkingLevel = useSettings((state) => state.thinkingLevel)
-+  const glassOn = useSettings((state) => state.glassOn)
-+  const glassOpacity = useSettings((state) => state.glassOpacity)
 +  const placeholder = t('personalizationSystemPromptPlaceholder')
 +
 +  // 草稿：面板内的编辑都先落在这里
@@ -519,10 +499,6 @@ index 0000000..0c7b381
 +  ]
 +
 +  const textareaRef = useRef<HTMLTextAreaElement>(null)
-+  const fileRefs = useRef<Partial<Record<WallpaperKind, HTMLInputElement | null>>>({})
-+
-+  const wallpaperMaster = useWallpapers((state) => state.master)
-+  const wallpaperItems = useWallpapers((state) => state.items)
 +
 +  // 高度随内容增长：先复位成 auto 再量 scrollHeight，最小保持一行。
 +  // 折叠时不渲染 textarea，展开后要重新量一次，所以 promptOpen 也要在依赖里
@@ -552,23 +528,6 @@ index 0000000..0c7b381
 +    showToast({ key: 'personalizationResetDone' })
 +  }
 +
-+  const pickWallpaper = (kind: WallpaperKind, file: File) => {
-+    if (kind === 'home' && file.type.startsWith('video/')) {
-+      showToast({ key: 'personalizationWallpaperVideoUnsupported', type: 'error' })
-+      return
-+    }
-+    void (async () => {
-+      await saveWallpaper(kind, file)
-+      showToast({ key: 'personalizationWallpaperSaved' })
-+    })()
-+  }
-+
-+  const clear = (kind: WallpaperKind) => {
-+    void (async () => {
-+      await clearWallpaper(kind)
-+      showToast({ key: 'personalizationWallpaperCleared' })
-+    })()
-+  }
 +
 +  return (
 +    <div className={styles.personalization}>
@@ -648,7 +607,7 @@ index 0000000..0c7b381
 +        <div className={styles.personalizationHint}>{t('personalizationThinkingHint')}</div>
 +      </section>
 +
-+      {/* 保存/恢复属于第一模块（系统提示词 + 思考强度），放在壁纸之前 */}
++      {/* 保存/恢复只属于本页（系统提示词 + 思考强度），立即生效的 UI 美化在另一个页面 */}
 +      <div className={styles.personalizationActions}>
 +        <Button variant="outlined" size="m" className={styles.personalizationAction} onClick={restoreDefaults}>
 +          {t('personalizationReset')}
@@ -664,136 +623,14 @@ index 0000000..0c7b381
 +        </Button>
 +      </div>
 +
-+      <div className={styles.personalizationDivider} role="separator" />
-+
-+      <section className={styles.personalizationSection}>
-+        <div className={styles.personalizationTitleRow}>
-+          <div className={styles.personalizationTitle}>{t('personalizationGlass')}</div>
-+          <Switch
-+            checked={glassOn}
-+            label={t('personalizationGlass')}
-+            onChange={setGlassOn}
-+          />
-+        </div>
-+
-+        {glassOn ? (
-+          <>
-+            <div className={styles.wallpaperOpacity}>
-+              <span className={styles.wallpaperOpacityLabel}>
-+                {t('personalizationGlassOpacity')}
-+              </span>
-+              <input
-+                type="range"
-+                className={styles.wallpaperOpacitySlider}
-+                min={GLASS_OPACITY_MIN}
-+                max={GLASS_OPACITY_MAX}
-+                step={5}
-+                value={glassOpacity}
-+                aria-label={t('personalizationGlassOpacity')}
-+                onChange={(event) => setGlassOpacity(Number(event.target.value))}
-+              />
-+              <span className={styles.wallpaperOpacityValue}>{glassOpacity}%</span>
-+            </div>
-+            <div className={styles.personalizationHint}>{t('personalizationGlassHint')}</div>
-+          </>
-+        ) : (
-+          <div className={styles.personalizationHint}>{t('personalizationGlassOffHint')}</div>
-+        )}
-+      </section>
-+
-+      <div className={styles.personalizationDivider} role="separator" />
-+
-+      <section className={styles.personalizationSection}>
-+        <div className={styles.personalizationTitleRow}>
-+          <div className={styles.personalizationTitle}>{t('personalizationWallpaper')}</div>
-+          <Switch
-+            checked={wallpaperMaster}
-+            label={t('personalizationWallpaper')}
-+            onChange={setWallpaperMaster}
-+          />
-+        </div>
-+
-+        {wallpaperMaster ? (<>
-+        {WALLPAPER_KINDS.map((kind) => {
-+          const item = wallpaperItems[kind]
-+          const meta = item.meta
-+          return (
-+            <div key={kind} className={styles.wallpaperGroup}>
-+            <div className={styles.wallpaperRow}>
-+              <div className={styles.wallpaperInfo}>
-+                <div className={styles.wallpaperLabel}>{t(WALLPAPER_LABEL_KEYS[kind])}</div>
-+                <div className={styles.wallpaperMeta} title={meta?.name ?? ''}>
-+                  {meta ? meta.name : t('personalizationWallpaperNone')}
-+                </div>
-+              </div>
-+              <Switch
-+                checked={item.on}
-+                disabled={!wallpaperMaster}
-+                label={t(WALLPAPER_LABEL_KEYS[kind])}
-+                onChange={(on) => setWallpaperOn(kind, on)}
-+              />
-+              <Button
-+                variant="outlined"
-+                size="s"
-+                onClick={() => fileRefs.current[kind]?.click()}
-+              >
-+                {meta ? t('personalizationWallpaperReplace') : t('personalizationWallpaperPick')}
-+              </Button>
-+              {meta ? (
-+                <button
-+                  type="button"
-+                  className={styles.wallpaperClear}
-+                  onClick={() => clear(kind)}
-+                >
-+                  {t('personalizationWallpaperClear')}
-+                </button>
-+              ) : null}
-+              <input
-+                ref={(node) => {
-+                  fileRefs.current[kind] = node
-+                }}
-+                type="file"
-+                hidden
-+                accept={WALLPAPER_ACCEPT[kind]}
-+                onChange={(event) => {
-+                  const file = event.target.files?.[0]
-+                  event.target.value = ''
-+                  if (file) {
-+                    pickWallpaper(kind, file)
-+                  }
-+                }}
-+              />
-+            </div>
-+            <div className={styles.wallpaperOpacity}>
-+              <span className={styles.wallpaperOpacityLabel}>{t('personalizationWallpaperOpacity')}</span>
-+              <input
-+                type="range"
-+                className={styles.wallpaperOpacitySlider}
-+                min={0}
-+                max={100}
-+                step={5}
-+                value={item.opacity}
-+                disabled={!wallpaperMaster || !meta}
-+                aria-label={t('personalizationWallpaperOpacity')}
-+                onChange={(event) => setWallpaperOpacity(kind, Number(event.target.value))}
-+              />
-+              <span className={styles.wallpaperOpacityValue}>{item.opacity}%</span>
-+            </div>
-+            </div>
-+          )
-+        })}
-+
-+        <div className={styles.personalizationHint}>{t('personalizationWallpaperHint')}</div>
-+        </>) : null}
-+      </section>
 +    </div>
 +  )
 +}
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index f54e437..e599f3c 100644
+index f54e437..91debea 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
-@@ -440,3 +440,381 @@
+@@ -440,3 +440,389 @@
      max-width: 100%;
    }
  }
@@ -1101,6 +938,14 @@ index f54e437..e599f3c 100644
 +  padding: 6px 0;
 +}
 +
++/* 「UI 美化」里的第四项（透明聊天框）：与上面三组壁纸同节奏，单独一层便于以后加分隔 */
++.uiBeautyItem {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  padding: 6px 0;
++}
++
 +/* 标签 + 滑条 + 数值的一行：壁纸「背景强度」与「玻璃透明度」共用 */
 +.wallpaperOpacity {
 +  display: flex;
@@ -1176,10 +1021,10 @@ index f54e437..e599f3c 100644
 +  font-variant-numeric: tabular-nums;
 +}
 diff --git a/src/components/settings/Settings.module.css.d.ts b/src/components/settings/Settings.module.css.d.ts
-index 860646a..df2f6bb 100644
+index 860646a..7574ce8 100644
 --- a/src/components/settings/Settings.module.css.d.ts
 +++ b/src/components/settings/Settings.module.css.d.ts
-@@ -33,6 +33,39 @@ declare const styles: {
+@@ -33,6 +33,40 @@ declare const styles: {
    readonly "importConfirmText": string;
    readonly "deleteConfirm": string;
    readonly "deleteActions": string;
@@ -1210,6 +1055,7 @@ index 860646a..df2f6bb 100644
 +  readonly "wallpaperMeta": string;
 +  readonly "wallpaperClear": string;
 +  readonly "wallpaperGroup": string;
++  readonly "uiBeautyItem": string;
 +  readonly "wallpaperOpacity": string;
 +  readonly "wallpaperOpacityLabel": string;
 +  readonly "wallpaperOpacitySlider": string;
@@ -1220,7 +1066,7 @@ index 860646a..df2f6bb 100644
  
 +
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index a74b591..df8701b 100644
+index a74b591..b019041 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,6 +1,7 @@
@@ -1231,31 +1077,38 @@ index a74b591..df8701b 100644
    IconDarkOutline16,
    IconDataOutline16,
    IconDownloadOutline16,
-@@ -32,6 +33,7 @@ import { Button } from '../base/Button.js'
+@@ -32,6 +33,8 @@ import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
  import { showToast } from '../base/toastState.js'
 +import { PersonalizationPanel } from './PersonalizationPanel.js'
++import { UiBeautyPanel } from './UiBeautyPanel.js'
  import { ApiKeyConfirm, ApiKeyField, useApiKeyEditor } from './ApiKeyField.js'
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
-@@ -65,19 +67,29 @@ const SettingsContent = () => {
+@@ -65,19 +68,37 @@ const SettingsContent = () => {
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
-+  // 个性化是弹窗里的子页面，返回后回到原来的分组
-+  const [personalizationOpen, setPersonalizationOpen] = useState(false)
++  // 弹窗里的子页面：UI 美化 / 个性化，返回后回到原来的分组
++  const [subPage, setSubPage] = useState<'none' | 'ui-beauty' | 'personalization'>('none')
    return (
      <>
        <Modal
 -        title={t('settings')}
-+        title={personalizationOpen ? t('settingsPersonalization') : t('settings')}
++        title={
++          subPage === 'ui-beauty'
++            ? t('settingsUiBeauty')
++            : subPage === 'personalization'
++              ? t('settingsPersonalization')
++              : t('settings')
++        }
          closable
          className={styles.dialog}
          mainClassName={styles.dialogMain}
          onClose={() => {
-+          if (personalizationOpen) {
-+            setPersonalizationOpen(false)
++          if (subPage !== 'none') {
++            setSubPage('none')
 +            return
 +          }
            if (!historyDelete.busy) {
@@ -1263,22 +1116,25 @@ index a74b591..df8701b 100644
            }
          }}
        >
-+        {personalizationOpen ? (
-+          <PersonalizationPanel onBack={() => setPersonalizationOpen(false)} />
++        {subPage === 'ui-beauty' ? (
++          <UiBeautyPanel onBack={() => setSubPage('none')} />
++        ) : subPage === 'personalization' ? (
++          <PersonalizationPanel onBack={() => setSubPage('none')} />
 +        ) : (
 +          <>
          <div role="tablist" className={styles.navigation}>
            {sections.map((item) => (
              <button
-@@ -100,6 +112,7 @@ const SettingsContent = () => {
+@@ -100,6 +121,8 @@ const SettingsContent = () => {
                <LocaleSetting />
                <TtsVoiceSetting />
                <LocationSetting />
-+              <PersonalizationSetting onOpen={() => setPersonalizationOpen(true)} />
++              <UiBeautySetting onOpen={() => setSubPage('ui-beauty')} />
++              <PersonalizationSetting onOpen={() => setSubPage('personalization')} />
              </>
            ) : (
              <>
-@@ -125,6 +138,8 @@ const SettingsContent = () => {
+@@ -125,6 +148,8 @@ const SettingsContent = () => {
              </>
            )}
          </div>
@@ -1287,30 +1143,59 @@ index a74b591..df8701b 100644
        </Modal>
        {historyImport.file ? <ImportConfirm historyImport={historyImport} /> : null}
        {historyDelete.opened ? <DeleteAllConfirm historyDelete={historyDelete} /> : null}
-@@ -269,6 +284,22 @@ const LocationSetting = () => {
+@@ -269,6 +294,51 @@ const LocationSetting = () => {
    )
  }
  
-+/** 个性化入口：整行可点，进入子页面（系统提示词 + 思考强度 + 恢复默认） */
++/** 子页面入口：整行可点，进入对应的子页面 */
++const SubPageSetting = ({
++  label,
++  hint,
++  onOpen,
++}: {
++  label: string
++  hint: string
++  onOpen: () => void
++}) => (
++  <button type="button" className={styles.personalizationEntry} onClick={onOpen}>
++    <div className={styles.text}>
++      <div className={styles.label}>{label}</div>
++      <div className={styles.description}>{hint}</div>
++    </div>
++    <span className={styles.personalizationArrow} aria-hidden="true">
++      <IconChevronRightOutline14 />
++    </span>
++  </button>
++)
++
++/** UI 美化入口：壁纸（三处）+ 透明聊天框 */
++const UiBeautySetting = ({ onOpen }: { onOpen: () => void }) => {
++  const t = useTranslate()
++  return (
++    <SubPageSetting
++      label={t('settingsUiBeauty')}
++      hint={t('settingsUiBeautyHint')}
++      onOpen={onOpen}
++    />
++  )
++}
++
++/** 个性化入口：系统提示词 + 思考强度 */
 +const PersonalizationSetting = ({ onOpen }: { onOpen: () => void }) => {
 +  const t = useTranslate()
 +  return (
-+    <button type="button" className={styles.personalizationEntry} onClick={onOpen}>
-+      <div className={styles.text}>
-+        <div className={styles.label}>{t('settingsPersonalization')}</div>
-+        <div className={styles.description}>{t('settingsPersonalizationHint')}</div>
-+      </div>
-+      <span className={styles.personalizationArrow} aria-hidden="true">
-+        <IconChevronRightOutline14 />
-+      </span>
-+    </button>
++    <SubPageSetting
++      label={t('settingsPersonalization')}
++      hint={t('settingsPersonalizationHint')}
++      onOpen={onOpen}
++    />
 +  )
 +}
 +
  const LocaleSetting = () => {
    const t = useTranslate()
    const locale = useSettings((state) => state.locale)
-@@ -304,8 +335,9 @@ const TtsVoiceSetting = () => {
+@@ -304,8 +374,9 @@ const TtsVoiceSetting = () => {
            ariaLabel={t('settingsTtsVoice')}
            value={ttsVoice}
            options={[
@@ -1321,6 +1206,217 @@ index a74b591..df8701b 100644
            ]}
            onChange={setTtsVoice}
          />
+diff --git a/src/components/settings/UiBeautyPanel.tsx b/src/components/settings/UiBeautyPanel.tsx
+new file mode 100644
+index 0000000..75312bf
+--- /dev/null
++++ b/src/components/settings/UiBeautyPanel.tsx
+@@ -0,0 +1,205 @@
++import { useRef } from 'react'
++import { useTranslate } from '../../i18n/index.js'
++import {
++  GLASS_OPACITY_MAX,
++  GLASS_OPACITY_MIN,
++  setGlassOn,
++  setGlassOpacity,
++  useSettings,
++} from '../../services/settings.js'
++import {
++  clearWallpaper,
++  saveWallpaper,
++  setWallpaperMaster,
++  setWallpaperOn,
++  setWallpaperOpacity,
++  WALLPAPER_ACCEPT,
++  type WallpaperKind,
++  useWallpapers,
++} from '../../services/wallpapers.js'
++import { Button } from '../base/Button.js'
++import { IconChevronRightOutline14 } from '../base/icons.js'
++import { Switch } from '../base/Switch.js'
++import { showToast } from '../base/toastState.js'
++import styles from './Settings.module.css'
++
++/** 三种壁纸：顺序即展示顺序 */
++const WALLPAPER_KINDS: WallpaperKind[] = ['home', 'launch', 'chat']
++
++const WALLPAPER_LABEL_KEYS = {
++  launch: 'personalizationWallpaperLaunch',
++  home: 'personalizationWallpaperHome',
++  chat: 'personalizationWallpaperChat',
++} as const
++
++/**
++ * UI 美化页：设置弹窗内的子页面（位置在「个性化」之上）。
++ * 总开关 = 原来的「壁纸」总开关，控制下面四项：
++ * ①主页背景 ②启动背景 ③会话背景 ④透明聊天框（毛玻璃输入框与用户气泡）。
++ * 全部立即生效，不走「保存修改设置」。
++ */
++export const UiBeautyPanel = ({ onBack }: { onBack: () => void }) => {
++  const t = useTranslate()
++  const glassOn = useSettings((state) => state.glassOn)
++  const glassOpacity = useSettings((state) => state.glassOpacity)
++  const master = useWallpapers((state) => state.master)
++  const items = useWallpapers((state) => state.items)
++  const fileRefs = useRef<Partial<Record<WallpaperKind, HTMLInputElement | null>>>({})
++
++  const pickWallpaper = (kind: WallpaperKind, file: File) => {
++    if (kind === 'home' && file.type.startsWith('video/')) {
++      showToast({ key: 'personalizationWallpaperVideoUnsupported', type: 'error' })
++      return
++    }
++    void (async () => {
++      await saveWallpaper(kind, file)
++      showToast({ key: 'personalizationWallpaperSaved' })
++    })()
++  }
++
++  const clear = (kind: WallpaperKind) => {
++    void (async () => {
++      await clearWallpaper(kind)
++      showToast({ key: 'personalizationWallpaperCleared' })
++    })()
++  }
++
++  return (
++    <div className={styles.personalization}>
++      <button type="button" className={styles.personalizationBack} onClick={onBack}>
++        <span className={styles.personalizationBackIcon} aria-hidden="true">
++          <IconChevronRightOutline14 />
++        </span>
++        {t('personalizationBack')}
++      </button>
++
++      <section className={styles.personalizationSection}>
++        <div className={styles.personalizationTitleRow}>
++          <div className={styles.personalizationTitle}>{t('settingsUiBeauty')}</div>
++          <Switch
++            checked={master}
++            label={t('settingsUiBeauty')}
++            onChange={setWallpaperMaster}
++          />
++        </div>
++        <div className={styles.personalizationHint}>{t('uiBeautyHint')}</div>
++
++        {master ? (
++          <>
++            {WALLPAPER_KINDS.map((kind) => {
++              const item = items[kind]
++              const meta = item.meta
++              return (
++                <div key={kind} className={styles.wallpaperGroup}>
++                  <div className={styles.wallpaperRow}>
++                    <div className={styles.wallpaperInfo}>
++                      <div className={styles.wallpaperLabel}>{t(WALLPAPER_LABEL_KEYS[kind])}</div>
++                      <div className={styles.wallpaperMeta} title={meta?.name ?? ''}>
++                        {meta ? meta.name : t('personalizationWallpaperNone')}
++                      </div>
++                    </div>
++                    <Switch
++                      checked={item.on}
++                      label={t(WALLPAPER_LABEL_KEYS[kind])}
++                      onChange={(on) => setWallpaperOn(kind, on)}
++                    />
++                    <Button
++                      variant="outlined"
++                      size="s"
++                      onClick={() => fileRefs.current[kind]?.click()}
++                    >
++                      {meta ? t('personalizationWallpaperReplace') : t('personalizationWallpaperPick')}
++                    </Button>
++                    {meta ? (
++                      <button
++                        type="button"
++                        className={styles.wallpaperClear}
++                        onClick={() => clear(kind)}
++                      >
++                        {t('personalizationWallpaperClear')}
++                      </button>
++                    ) : null}
++                    <input
++                      ref={(node) => {
++                        fileRefs.current[kind] = node
++                      }}
++                      type="file"
++                      hidden
++                      accept={WALLPAPER_ACCEPT[kind]}
++                      onChange={(event) => {
++                        const file = event.target.files?.[0]
++                        event.target.value = ''
++                        if (file) {
++                          pickWallpaper(kind, file)
++                        }
++                      }}
++                    />
++                  </div>
++                  <div className={styles.wallpaperOpacity}>
++                    <span className={styles.wallpaperOpacityLabel}>
++                      {t('personalizationWallpaperOpacity')}
++                    </span>
++                    <input
++                      type="range"
++                      className={styles.wallpaperOpacitySlider}
++                      min={0}
++                      max={100}
++                      step={5}
++                      value={item.opacity}
++                      disabled={!meta}
++                      aria-label={t('personalizationWallpaperOpacity')}
++                      onChange={(event) => setWallpaperOpacity(kind, Number(event.target.value))}
++                    />
++                    <span className={styles.wallpaperOpacityValue}>{item.opacity}%</span>
++                  </div>
++                </div>
++              )
++            })}
++
++            {/* 第四个子开关：透明聊天框（毛玻璃输入框与用户气泡） */}
++            <div className={styles.uiBeautyItem}>
++              <div className={styles.wallpaperRow}>
++                <div className={styles.wallpaperInfo}>
++                  <div className={styles.wallpaperLabel}>{t('personalizationGlass')}</div>
++                  <div className={styles.wallpaperMeta}>
++                    {t('uiBeautyGlassMeta')}
++                  </div>
++                </div>
++                <Switch
++                  checked={glassOn}
++                  label={t('personalizationGlass')}
++                  onChange={setGlassOn}
++                />
++              </div>
++              {glassOn ? (
++                <>
++                  <div className={styles.wallpaperOpacity}>
++                    <span className={styles.wallpaperOpacityLabel}>
++                      {t('personalizationGlassOpacity')}
++                    </span>
++                    <input
++                      type="range"
++                      className={styles.wallpaperOpacitySlider}
++                      min={GLASS_OPACITY_MIN}
++                      max={GLASS_OPACITY_MAX}
++                      step={5}
++                      value={glassOpacity}
++                      aria-label={t('personalizationGlassOpacity')}
++                      onChange={(event) => setGlassOpacity(Number(event.target.value))}
++                    />
++                    <span className={styles.wallpaperOpacityValue}>{glassOpacity}%</span>
++                  </div>
++                  <div className={styles.personalizationHint}>{t('personalizationGlassHint')}</div>
++                </>
++              ) : (
++                <div className={styles.personalizationHint}>{t('personalizationGlassOffHint')}</div>
++              )}
++            </div>
++
++            <div className={styles.personalizationHint}>{t('personalizationWallpaperHint')}</div>
++          </>
++        ) : null}
++      </section>
++    </div>
++  )
++}
 diff --git a/src/components/sider/SessionItem.module.css b/src/components/sider/SessionItem.module.css
 index 6ccb2cf..86b90ce 100644
 --- a/src/components/sider/SessionItem.module.css
@@ -1972,7 +2068,7 @@ index 0000000..8aab88b
 +  )
 +}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..5256c2b 100644
+index 2d49027..2683f5d 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -6,6 +6,16 @@ export const en = {
@@ -1992,12 +2088,14 @@ index 2d49027..5256c2b 100644
    untitledChat: 'New chat',
    sessionLoading: 'Loading chats...',
    sessionListLoadFailed: 'Unable to load the chat list. Please try again.',
-@@ -97,6 +107,41 @@ export const en = {
+@@ -97,6 +107,44 @@ export const en = {
    settingsLocationProvince: 'Select province/region',
    settingsLocationCity: 'Select city',
    settingsLocationRegion: 'Select country or region',
++  settingsUiBeauty: 'UI styling',
++  settingsUiBeautyHint: 'Wallpapers and the transparent chat box',
 +  settingsPersonalization: 'Personalization',
-+  settingsPersonalizationHint: 'System prompt, thinking intensity, bubble styling and wallpaper',
++  settingsPersonalizationHint: 'System prompt and thinking intensity',
 +  personalizationBack: 'Back',
 +  personalizationSystemPrompt: 'System prompt',
 +  personalizationSystemPromptPlaceholder: 'This assistant is DeepSeek, created by DeepSeek.',
@@ -2013,11 +2111,12 @@ index 2d49027..5256c2b 100644
 +  personalizationReset: 'Restore defaults',
 +  personalizationSave: 'Save changes',
 +  personalizationSaved: 'Changes saved',
-+  personalizationGlass: 'Frosted chat bubbles',
++  personalizationGlass: 'Transparent chat box',
 +  personalizationGlassOpacity: 'Glass opacity',
 +  personalizationGlassHint: 'Frosted glass on the input box and your message bubbles. At 0% the box is fully transparent — only text over the wallpaper; at 100% it is the usual semi-transparent glass (never a solid block).',
 +  personalizationGlassOffHint: 'Off: the input box and bubbles use solid theme colours.',
-+  personalizationWallpaper: 'Wallpaper',
++  uiBeautyHint: 'Turn the master switch off to hide the wallpapers and the transparent chat box below.',
++  uiBeautyGlassMeta: 'Semi-transparent frosted glass on the input box and bubbles',
 +  personalizationWallpaperLaunch: 'Launch background',
 +  personalizationWallpaperHome: 'Home background',
 +  personalizationWallpaperChat: 'Chat background',
@@ -2034,7 +2133,7 @@ index 2d49027..5256c2b 100644
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
-@@ -144,6 +189,7 @@ export const en = {
+@@ -144,6 +192,7 @@ export const en = {
    deactivatedSearchTooltip: 'Search the web when necessary',
    search: 'Search',
    uploadFile: 'Upload files',
@@ -2043,7 +2142,7 @@ index 2d49027..5256c2b 100644
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..962f4f0 100644
+index d99f058..9683e03 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -4,6 +4,15 @@ export const zh = {
@@ -2062,12 +2161,14 @@ index d99f058..962f4f0 100644
    untitledChat: '新对话',
    sessionLoading: '正在加载对话...',
    sessionListLoadFailed: '对话列表加载失败，请重试',
-@@ -92,6 +101,41 @@ export const zh = {
+@@ -92,6 +101,44 @@ export const zh = {
    settingsLocationProvince: '请选择省份/地区',
    settingsLocationCity: '请选择市',
    settingsLocationRegion: '请选择国家或地区',
++  settingsUiBeauty: 'UI 美化',
++  settingsUiBeautyHint: '壁纸与透明聊天框',
 +  settingsPersonalization: '个性化',
-+  settingsPersonalizationHint: '系统提示词、思考强度、气泡框美化与壁纸',
++  settingsPersonalizationHint: '系统提示词与思考强度',
 +  personalizationBack: '返回',
 +  personalizationSystemPrompt: '系统提示词',
 +  personalizationSystemPromptPlaceholder: '该助手为DeepSeek，由深度求索公司创造。',
@@ -2083,11 +2184,12 @@ index d99f058..962f4f0 100644
 +  personalizationReset: '恢复默认设置',
 +  personalizationSave: '保存修改设置',
 +  personalizationSaved: '已保存修改',
-+  personalizationGlass: '聊天气泡框美化',
++  personalizationGlass: '透明聊天框',
 +  personalizationGlassOpacity: '玻璃不透明度',
 +  personalizationGlassHint: '输入框与用户气泡的毛玻璃质感。0% 时聊天框完全透明、只剩文字，壁纸原样露出；100% 时是常规的半透明玻璃（不会变成实心色块）。',
 +  personalizationGlassOffHint: '已关闭：输入框与气泡恢复为主题色实心色块。',
-+  personalizationWallpaper: '壁纸',
++  uiBeautyHint: '总开关关闭后，下面的壁纸与透明聊天框一起隐藏。',
++  uiBeautyGlassMeta: '输入框与消息气泡的半透明毛玻璃',
 +  personalizationWallpaperLaunch: '启动背景',
 +  personalizationWallpaperHome: '主页背景',
 +  personalizationWallpaperChat: '会话背景',
@@ -2104,7 +2206,7 @@ index d99f058..962f4f0 100644
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
    avatarMenuSettingsDialogThemeItemLabel: '主题',
-@@ -136,6 +180,7 @@ export const zh = {
+@@ -136,6 +183,7 @@ export const zh = {
    deactivatedSearchTooltip: '按需搜索网页',
    search: '智能搜索',
    uploadFile: '上传文件',
