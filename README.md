@@ -6,7 +6,8 @@
 
 | 版本 | 说明 | 下载 |
 | --- | --- | --- |
-| **v1.0.5**（最新） | 毛玻璃输入框与用户气泡（浅色白玻璃／深色黑玻璃）、个性化新增「聊天气泡框美化」开关与「玻璃不透明度」滑条、修复手机端回车不能换行 | [**DS-Demo-v1.0.5.apk**](https://github.com/Gleam1031/ds-demo/releases/download/v1.0.5/DS-Demo-v1.0.5.apk) |
+| **v1.0.6**（最新） | 新增「UI 美化」页（壁纸 + 透明聊天框，总开关直接放在通用设置行）、「系统提示词」可折叠（保存后自动收起） | [**DS-Demo-v1.0.6.apk**](https://github.com/Gleam1031/ds-demo/releases/download/v1.0.6/DS-Demo-v1.0.6.apk) |
+| v1.0.5 | 毛玻璃输入框与用户气泡（浅色白玻璃／深色黑玻璃）、个性新增玻璃开关与不透明度滑条、修复手机端回车不能换行 | [DS-Demo-v1.0.5.apk](https://github.com/Gleam1031/ds-demo/releases/download/v1.0.5/DS-Demo-v1.0.5.apk) |
 | v1.0.4 | 背景壁纸（主页／启动／会话，图片与无声视频、可调强度）、自动朗读开关 | [DS-Demo-v1.0.4.apk](https://github.com/Gleam1031/ds-demo/releases/download/v1.0.4/DS-Demo-v1.0.4.apk) |
 | v1.0.2 | 拍照上传、附件查看器修复、相机图标修正、个性化入口 | [DS-Demo-v1.0.2.apk](https://github.com/Gleam1031/ds-demo/releases/download/v1.0.2/DS-Demo-v1.0.2.apk) |
 | v1.0.1 | 新增聊天记录搜索、对话置顶、附件查看器修复 | [DS-Demo-v1.0.1.apk](https://github.com/Gleam1031/ds-demo/releases/download/v1.0.1/DS-Demo-v1.0.1.apk) |

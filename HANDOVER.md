@@ -373,9 +373,11 @@ git apply --check --reverse ..\deepseek-shell\patches\0001-chat-demo-customizati
 
 | 版本 | 内容 |
 |---|---|
+| v1.0.6 | 新增「UI 美化」页（壁纸三项 + 第四项透明聊天框），总开关直接放在通用设置那一行；「系统提示词」可折叠，保存后自动收起；个性化页只剩提示词与思考强度 |
 | v1.0.5 | 毛玻璃输入框与用户气泡（浅色白玻璃/深色黑玻璃）、个性化「聊天气泡框美化」开关 +「玻璃不透明度」滑条（0% 全透明、100% 半透明玻璃）、手机端回车只换行 |
 | v1.0.4 | 背景壁纸（主页/启动/会话 + 强度滑杆）、自动朗读开关、「关于」仅主页显示、输入区白板修复、顶栏按钮挤位/抽屉重叠修复 |
 
+- 2026-11-30 发布 [v1.0.6](https://github.com/Gleam1031/ds-demo/releases/tag/v1.0.6)，资产 `DS-Demo-v1.0.6.apk`（versionCode 106）。**同样不内置任何壁纸/提示词**（沿用 1.0.5 的口径，源码里 `SYSTEM_PROMPT` 保持上游原文、没有 `builtinDefaults.ts`）。
 - 2026-11-27 发布 [v1.0.5](https://github.com/Gleam1031/ds-demo/releases/tag/v1.0.5)，资产 `DS-Demo-v1.0.5.apk`（5.94 MB，versionCode 105）。
 - **v1.0.5 的口径（重要）**：公开版**不内置任何壁纸素材、不改 `SYSTEM_PROMPT`**。构建前已删掉 `builtinDefaults.ts` 与其在 `App.tsx` 的调用、把 `store.ts` 的 `SYSTEM_PROMPT` 还原成上游的「该助手为DeepSeek，由深度求索公司创造。」，并确认 `dist/defaults/` 与 `assets/public/defaults/` 都不存在（`gradlew clean` 后打包，否则旧 APK 里删掉的 14 MB 视频会以空洞形式留在文件里 —— 实测 20.9 MB vs 6.23 MB）。这两个"内测专属"改动保留在本地分支 `backup/internal-1.0.5`。
 - **发布说明口径**：v1.0.4 的更新说明里**不写默认音色/音色顺序的改动**（用户要求），只报壁纸与自动朗读等新增与修复。
